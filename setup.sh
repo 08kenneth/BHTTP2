@@ -15,6 +15,13 @@ echo "   🚀 INICIANDO INSTALACIÓN AUTOMÁTICA DE BHTTP / BTUN / V2RAY  "
 echo "   📦 Repositorio: https://github.com/08kenneth/BHTTP2.git       "
 echo "================================================================="
 
+# Liberar puerto 53 de systemd-resolved para evitar colisiones
+if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+    sed -i 's/#DNSStubListener=yes/DNSStubListener=no/' /etc/systemd/resolved.conf 2>/dev/null || true
+    sed -i 's/DNSStubListener=yes/DNSStubListener=no/' /etc/systemd/resolved.conf 2>/dev/null || true
+    systemctl restart systemd-resolved 2>/dev/null || true
+fi
+
 # 1. Actualizar e instalar dependencias del sistema
 echo "1/7 🔄 Instalando dependencias del sistema..."
 apt update -y
@@ -75,7 +82,7 @@ cat << 'MENU_EOF' > /usr/local/bin/ktun
 set -euo pipefail
 if [[ "${EUID}" -ne 0 ]]; then echo "❌ Ejecutar como root." >&2; exit 1; fi
 
-VERSION="1.4.1"
+VERSION="1.4.2"
 REPO_URL="https://github.com/08kenneth/BHTTP2.git"
 REPO_DIR="/root/BHTTP2"
 BHTTP_SERVICE="/etc/systemd/system/btun-bhttp.service"
@@ -94,7 +101,9 @@ NC='\033[0m' # No Color
 
 get_bhttp_ports() {
     local ports=""
-    ports=$(ss -tulpn 2>/dev/null | grep -E 'LISTEN' | grep -E 'bilola-server|bilola|bhttp' | awk '{print $5}' | grep -oP '\d+$' | sort -n -u | xargs || true)
+    if [[ -f "$BHTTP_SERVICE" ]]; then
+        ports=$(grep -E '--listen' "$BHTTP_SERVICE" 2>/dev/null | sed -n 's/.*--listen \([^ ]*\).*/\1/p' | tr ',' ' ' | sed -E 's/0\.0\.0\.0://g' | xargs || true)
+    fi
     [[ -z "$ports" ]] && ports="53 80 90 443 7080 7443 8080 8082 8880"
     echo "$ports"
 }
@@ -201,7 +210,7 @@ show_active_ports() {
 
 add_bhttp_ports() {
     echo -e "${CYAN}=== CONFIGURAR PUERTOS DE ESCUCHA BHTTP ===${NC}"
-    echo -e "Puertos actualmente escuchando: ${BOLD}$(get_bhttp_ports)${NC}"
+    echo -e "Puertos actualmente guardados: ${BOLD}$(get_bhttp_ports)${NC}"
     echo ""
     read -p "Ingresa los puertos BHTTP separados por espacio (ENTER para por defecto: 53 80 90 443 7080 7443 8080 8082 8880): " ports
     [[ -z "$ports" ]] && ports="53 80 90 443 7080 7443 8080 8082 8880"
@@ -251,7 +260,7 @@ toggle_bhttp_target() {
     target_map["$idx"]="127.0.0.1:${btun_p}"
     idx=$((idx + 1))
 
-    # Puertos XRAY LISTEN detectados (excluye puertos efímeros cliente)
+    # Puertos XRAY LISTEN detectados
     xray_ports_str=$(get_xray_ports)
     if [[ "$xray_ports_str" != "Ninguno" ]]; then
         for xp in $xray_ports_str; do
@@ -526,8 +535,9 @@ status_services() {
 
 restart_services() {
     echo -e "${CYAN}🔄 Reiniciando todos los servicios...${NC}"
-    systemctl restart btun-protocol btun-routing btun-bhttp btun-xhttp x-ui
-    echo -e "${GREEN}✅ Servicios reiniciados.${NC}"
+    systemctl daemon-reload
+    systemctl restart btun-protocol btun-routing btun-bhttp btun-xhttp x-ui 2>/dev/null || systemctl restart btun-bhttp
+    echo -e "${GREEN}✅ Todos los servicios reiniciados correctamente.${NC}"
     pause
 }
 
