@@ -75,7 +75,7 @@ cat << 'MENU_EOF' > /usr/local/bin/ktun
 set -euo pipefail
 if [[ "${EUID}" -ne 0 ]]; then echo "❌ Ejecutar como root." >&2; exit 1; fi
 
-VERSION="1.3.4"
+VERSION="1.3.5"
 REPO_URL="https://github.com/08kenneth/BHTTP.git"
 REPO_DIR="/root/BHTTP"
 BHTTP_SERVICE="/etc/systemd/system/btun-bhttp.service"
@@ -94,11 +94,8 @@ NC='\033[0m' # No Color
 
 get_bhttp_ports() {
     local ports=""
-    if [[ -f "$BHTTP_SERVICE" ]]; then
-        ports=$(grep -E '--listen' "$BHTTP_SERVICE" 2>/dev/null | sed -n 's/.*--listen \([^ ]*\).*/\1/p' | tr ',' ' ' | sed -E 's/0\.0\.0\.0://g' | xargs || true)
-    fi
-    [[ -z "$ports" ]] && ports=$(ss -tulpn 2>/dev/null | grep -E 'bilola-server|bilola|bhttp' | awk '{print $5}' | grep -oP '\d+$' | sort -n -u | xargs || true)
-    [[ -z "$ports" ]] && echo "53 80 90 443 7080 7443 8080 8082 8880" || echo "$ports"
+    ports=$(ss -tulpn 2>/dev/null | grep -E 'bilola-server|bilola|bhttp' | awk '{print $5}' | grep -oP '\d+$' | sort -n -u | xargs || true)
+    [[ -z "$ports" ]] && echo "Ninguno" || echo "$ports"
 }
 
 get_btun_ports() {
@@ -121,7 +118,7 @@ get_xray_ports() {
 get_bhttp_target() {
     local target=""
     if [[ -f "$BHTTP_SERVICE" ]]; then
-        target=$(grep -E '--target' "$BHTTP_SERVICE" 2>/dev/null | sed -n 's/.*--target \([^ ]*\).*/\1/p' | tr -d '\\' | head -n 1 | xargs || true)
+        target=$(grep -E '--target' "$BHTTP_SERVICE" 2>/dev/null | grep -oP '127\.0\.0\.1:\d+' | head -n 1 || true)
     fi
     [[ -z "$target" ]] && echo "127.0.0.1:22" || echo "$target"
 }
@@ -202,7 +199,7 @@ show_active_ports() {
 
 add_bhttp_ports() {
     echo -e "${CYAN}=== CONFIGURAR PUERTOS DE ESCUCHA BHTTP ===${NC}"
-    echo -e "Puertos actuales: ${BOLD}$(get_bhttp_ports)${NC}"
+    echo -e "Puertos actualmente escuchando: ${BOLD}$(get_bhttp_ports)${NC}"
     echo ""
     read -p "Ingresa los puertos BHTTP separados por espacio (ENTER para por defecto: 53 80 90 443 7080 7443 8080 8082 8880): " ports
     [[ -z "$ports" ]] && ports="53 80 90 443 7080 7443 8080 8082 8880"
@@ -220,10 +217,10 @@ add_bhttp_ports() {
         fi
     done
 
-    if [[ -n "$listen_arg" ]]; then
-        sed -i -E "s|--listen [^ ]+|--listen $listen_arg|g" "$BHTTP_SERVICE"
+    if [[ -n "$listen_arg" && -f "$BHTTP_SERVICE" ]]; then
+        sed -i -E "s|--listen [^ \\\\]+|--listen $listen_arg|g" "$BHTTP_SERVICE"
         systemctl daemon-reload && systemctl restart btun-bhttp
-        echo -e "${GREEN}✅ Puertos de BHTTP actualizados e iniciados correctamente en:${NC}"
+        echo -e "${GREEN}✅ Puertos de BHTTP guardados e iniciados en:${NC}"
         echo -e "   ${BOLD}$listen_arg${NC}"
     else
         echo -e "${RED}❌ Puertos no válidos.${NC}"
@@ -236,7 +233,7 @@ toggle_bhttp_target() {
     cur_tgt=$(get_bhttp_target)
     echo -e "🎯 ${YELLOW}Destino BHTTP actual:${NC} ${GREEN}${BOLD}${cur_tgt}${NC}"
     echo ""
-    echo -e "⚡ ${YELLOW}Puertos activos detectados:${NC}"
+    echo -e "⚡ ${YELLOW}Puertos activos detectados en la VPS:${NC}"
 
     declare -A target_map
     idx=1
@@ -269,22 +266,22 @@ toggle_bhttp_target() {
     echo ""
     read -p "Selecciona una opción [1-${idx}]: " target_opt
 
+    selected_tgt=""
     if [[ -n "${target_map[$target_opt]:-}" ]]; then
         selected_tgt="${target_map[$target_opt]}"
-        sed -i "s|--target [^ ]*|--target $selected_tgt|g" "$BHTTP_SERVICE"
-        systemctl daemon-reload && systemctl restart btun-bhttp
-        echo -e "${GREEN}✅ BHTTP redirigido exitosamente a $selected_tgt.${NC}"
     elif [[ "$target_opt" == "$manual_idx" ]]; then
         read -p "Ingresa el puerto de destino (ejemplo: 18935): " custom_p
         if [[ -n "$custom_p" && "$custom_p" =~ ^[0-9]+$ ]]; then
-            sed -i "s|--target [^ ]*|--target 127.0.0.1:$custom_p|g" "$BHTTP_SERVICE"
-            systemctl daemon-reload && systemctl restart btun-bhttp
-            echo -e "${GREEN}✅ BHTTP redirigido exitosamente a 127.0.0.1:$custom_p.${NC}"
-        else
-            echo -e "${RED}❌ Puerto no válido.${NC}"
+            selected_tgt="127.0.0.1:$custom_p"
         fi
+    fi
+
+    if [[ -n "$selected_tgt" && -f "$BHTTP_SERVICE" ]]; then
+        sed -i -E 's|127\.0\.0\.1:[0-9]+|'"$selected_tgt"'|g' "$BHTTP_SERVICE"
+        systemctl daemon-reload && systemctl restart btun-bhttp
+        echo -e "${GREEN}✅ Destino BHTTP guardado y cambiado exitosamente a:${NC} ${BOLD}${selected_tgt}${NC}"
     else
-        echo -e "${RED}❌ Opción no válida.${NC}"
+        echo -e "${RED}❌ Opción o puerto no válido.${NC}"
     fi
     pause
 }
@@ -309,8 +306,8 @@ install_xui_v2ray() {
     echo ""
     echo -e "⚡ Puertos activos detectados en Xray: ${BOLD}${xray_ports_str}${NC}"
     read -p "Ingresa el puerto de la Inbound creada en X-UI para redirigir BHTTP (ej: 18935 o 10085): " target_p
-    if [[ -n "$target_p" && "$target_p" =~ ^[0-9]+$ ]]; then
-        sed -i "s|--target [^ ]*|--target 127.0.0.1:$target_p|g" "$BHTTP_SERVICE"
+    if [[ -n "$target_p" && "$target_p" =~ ^[0-9]+$ && -f "$BHTTP_SERVICE" ]]; then
+        sed -i -E 's|127\.0\.0\.1:[0-9]+|127.0.0.1:'"$target_p"'|g' "$BHTTP_SERVICE"
         systemctl daemon-reload && systemctl restart btun-bhttp
         echo -e "${GREEN}✅ BHTTP redirigido a Xray/V2Ray (127.0.0.1:$target_p).${NC}"
     fi
@@ -425,7 +422,7 @@ change_user_connections() {
     if [[ "$maxlogins" =~ ^[0-9]+$ ]]; then
         sed -i "/^$username /d" "$LIMITS_FILE"
         echo "$username hard maxlogins $maxlogins" >> "$LIMITS_FILE"
-        echo -e "${GREEN}✅ Límite de '$username' established a $maxlogins conexiones simultáneas.${NC}"
+        echo -e "${GREEN}✅ Límite de '$username' establecido a $maxlogins conexiones simultáneas.${NC}"
     else
         echo -e "${RED}❌ Límite no válido.${NC}"
     fi
