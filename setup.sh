@@ -45,8 +45,8 @@ go build -trimpath -ldflags="-s -w" -o build/bilola-xhttp-server-linux-$ARCH ./c
 echo "4/7 🚀 Desplegando servicios systemd de BTUN..."
 ./deploy/btun/install.sh
 
-# Configurar puertos BHTTP por defecto (53 80 90 443 7080 8080 8082 8880)
-DEFAULT_LISTEN="0.0.0.0:53,0.0.0.0:80,0.0.0.0:90,0.0.0.0:443,0.0.0.0:7080,0.0.0.0:8080,0.0.0.0:8082,0.0.0.0:8880"
+# Configurar puertos BHTTP por defecto (53 80 90 443 7080 7443 8080 8082 8880)
+DEFAULT_LISTEN="0.0.0.0:53,0.0.0.0:80,0.0.0.0:90,0.0.0.0:443,0.0.0.0:7080,0.0.0.0:7443,0.0.0.0:8080,0.0.0.0:8082,0.0.0.0:8880"
 sed -i -E "s|--listen [^ ]+|--listen $DEFAULT_LISTEN|g" /etc/systemd/system/btun-bhttp.service
 
 # Habilitar autenticación por contraseña en OpenSSH
@@ -75,7 +75,7 @@ cat << 'MENU_EOF' > /usr/local/bin/ktun
 set -euo pipefail
 if [[ "${EUID}" -ne 0 ]]; then echo "❌ Ejecutar como root." >&2; exit 1; fi
 
-VERSION="1.3.0"
+VERSION="1.3.3"
 REPO_URL="https://github.com/08kenneth/BHTTP.git"
 REPO_DIR="/root/BHTTP"
 BHTTP_SERVICE="/etc/systemd/system/btun-bhttp.service"
@@ -99,7 +99,7 @@ get_bhttp_ports() {
         ports=$(grep -E '--listen' "$BHTTP_SERVICE" 2>/dev/null | grep -oP '(?<=--listen[ =])[^\s\\]+' | tr ',' ' ' | xargs || true)
     fi
     ports_clean=$(echo "$ports" | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+://g' | tr ',' ' ' | xargs)
-    [[ -z "$ports_clean" ]] && echo "53 80 90 443 7080 8080 8082 8880" || echo "$ports_clean"
+    [[ -z "$ports_clean" ]] && echo "53 80 90 443 7080 7443 8080 8082 8880" || echo "$ports_clean"
 }
 
 get_btun_ports() {
@@ -157,11 +157,11 @@ show_menu() {
 
     echo -e "  ${YELLOW}📡 PUERTOS BHTTP ${NC} : ${BOLD}${bhttp_clean}${NC}"
     echo -e "  ${YELLOW}⚡ PUERTOS XRAY  ${NC} : ${BOLD}${xray_ports}${NC} | ${BOLD}BTUN: ${btun_clean}${NC}"
-    echo -e "  ${YELLOW}🎯 DESTINO BHTTP ${NC} : ${BOLD}${target_raw}${NC}"
+    echo -e "  ${YELLOW}🎯 DESTINO BHTTP ${NC} : ${GREEN}${BOLD}${target_raw}${NC}"
     echo -e "  ${YELLOW}💻 PANEL X-UI    ${NC} : ${BOLD}${xui_st}${NC}"
     echo -e "${BLUE}========================================================================${NC}"
     echo -e " ${LBLUE}1)${NC} 🌐 Configurar Puertos de Escucha BHTTP"
-    echo -e " ${LBLUE}2)${NC} 🔄 Redirigir Tráfico BHTTP (Ver Puertos Activos de Xray)"
+    echo -e " ${LBLUE}2)${NC} 🔄 Redirigir Tráfico BHTTP (Seleccionar Puerto Directo)"
     echo -e " ${LBLUE}3)${NC} 📡 Cambiar Puerto Nativo BTUN"
     echo -e " ${LBLUE}4)${NC} 🔍 Ver Puertos y Sockets Escuchando en Tiempo Real"
     echo -e "${BLUE}------------------------------------------------------------------------${NC}"
@@ -174,7 +174,7 @@ show_menu() {
     echo -e "${BLUE}------------------------------------------------------------------------${NC}"
     echo -e " ${LBLUE}11)${NC} 🚀 Instalar Panel X-UI Automático ${CYAN}(admin / 54321)${NC}"
     echo -e " ${LBLUE}12)${NC} 🔑 Cambiar Usuario/Password/Puerto de X-UI"
-    echo -e " ${LBLUE}13)${NC} 🔄 Actualizar desde GitHub ${CYAN}(git pull + recompilar)${NC}"
+    echo -e " ${LBLUE}13)${NC} 🔄 Actualizar Menú y Servicios desde GitHub ${CYAN}(Auto-Update)${NC}"
     echo -e " ${LBLUE}14)${NC} 🧹 Reiniciar / Descartar Cambios Locales ${CYAN}(git reset)${NC}"
     echo -e " ${LBLUE}15)${NC} 📊 Ver Estado de Servicios y Logs"
     echo -e " ${LBLUE}16)${NC} 🔄 Reiniciar Servicios"
@@ -205,8 +205,8 @@ add_bhttp_ports() {
     echo -e "${CYAN}=== CONFIGURAR PUERTOS DE ESCUCHA BHTTP ===${NC}"
     echo -e "Puertos actuales: ${BOLD}$(get_bhttp_ports)${NC}"
     echo ""
-    read -p "Ingresa los puertos BHTTP separados por espacio (o Presiona ENTER para poner los por defecto: 53 80 90 443 7080 8080 8082 8880): " ports
-    [[ -z "$ports" ]] && ports="53 80 90 443 7080 8080 8082 8880"
+    read -p "Ingresa los puertos BHTTP separados por espacio (ENTER para por defecto: 53 80 90 443 7080 7443 8080 8082 8880): " ports
+    [[ -z "$ports" ]] && ports="53 80 90 443 7080 7443 8080 8082 8880"
 
     listen_arg=""
     ports_clean=$(echo "$ports" | tr ',' ' ')
@@ -235,52 +235,57 @@ add_bhttp_ports() {
 toggle_bhttp_target() {
     echo -e "${CYAN}=== REDIRIGIR TRÁFICO BHTTP ===${NC}"
     cur_tgt=$(get_bhttp_target)
-    echo -e "🎯 Destino BHTTP actual: ${BOLD}${cur_tgt}${NC}"
+    echo -e "🎯 ${YELLOW}Destino BHTTP actual:${NC} ${GREEN}${BOLD}${cur_tgt}${NC}"
     echo ""
+    echo -e "⚡ ${YELLOW}Puertos activos detectados:${NC}"
 
-    # Detectar puertos de Xray escuchando
+    declare -A target_map
+    idx=1
+
+    # 1) SSH
+    echo -e "   ${LBLUE}${idx})${NC} SSH   : 22"
+    target_map["$idx"]="127.0.0.1:22"
+    idx=$((idx + 1))
+
+    # 2) BTUN
+    btun_p=$(get_btun_ports)
+    echo -e "   ${LBLUE}${idx})${NC} BTUN  : ${btun_p}"
+    target_map["$idx"]="127.0.0.1:${btun_p}"
+    idx=$((idx + 1))
+
+    # Puertos XRAY detectados
     xray_ports_str=$(get_xray_ports)
-    echo -e "⚡ ${YELLOW}Puertos activos detectados en Xray/V2Ray:${NC} ${BOLD}${xray_ports_str}${NC}"
-    echo ""
-    echo "1) Apuntar a SSH (127.0.0.1:22)          [Para Apps SSH_BHTTP]"
-    echo "2) Apuntar a BTUN Core (127.0.0.1:7300)     [Para Apps BTUN_BHTTP]"
-
-    # Crear opciones dinámicas para cada puerto Xray detectado
-    declare -A xray_map
-    idx=3
     if [[ "$xray_ports_str" != "Ninguno" ]]; then
         for xp in $xray_ports_str; do
-            echo "$idx) Apuntar a Xray/V2Ray en Puerto $xp (127.0.0.1:$xp)"
-            xray_map["$idx"]="$xp"
+            echo -e "   ${LBLUE}${idx})${NC} XRAY  : ${xp}"
+            target_map["$idx"]="127.0.0.1:${xp}"
             idx=$((idx + 1))
         done
     fi
-    echo "$idx) Ingresar Otro Puerto Manualmente (ejemplo: 18935)"
 
-    read -p "Selecciona una opción [1-$idx]: " target_opt
+    # Opción manual
+    echo -e "   ${LBLUE}${idx})${NC} Ingresar Otro Puerto Manualmente"
+    manual_idx=$idx
 
-    if [[ "$target_opt" == "1" ]]; then
-        sed -i 's|--target [^ ]*|--target 127.0.0.1:22|g' "$BHTTP_SERVICE"
+    echo ""
+    read -p "Selecciona una opción [1-${idx}]: " target_opt
+
+    if [[ -n "${target_map[$target_opt]:-}" ]]; then
+        selected_tgt="${target_map[$target_opt]}"
+        sed -i "s|--target [^ ]*|--target $selected_tgt|g" "$BHTTP_SERVICE"
         systemctl daemon-reload && systemctl restart btun-bhttp
-        echo -e "${GREEN}✅ BHTTP redirigido a OpenSSH (127.0.0.1:22).${NC}"
-    elif [[ "$target_opt" == "2" ]]; then
-        sed -i 's|--target [^ ]*|--target 127.0.0.1:7300|g' "$BHTTP_SERVICE"
-        systemctl daemon-reload && systemctl restart btun-bhttp
-        echo -e "${GREEN}✅ BHTTP redirigido a BTUN Core (127.0.0.1:7300).${NC}"
-    elif [[ -n "${xray_map[$target_opt]:-}" ]]; then
-        selected_p="${xray_map[$target_opt]}"
-        sed -i "s|--target [^ ]*|--target 127.0.0.1:$selected_p|g" "$BHTTP_SERVICE"
-        systemctl daemon-reload && systemctl restart btun-bhttp
-        echo -e "${GREEN}✅ BHTTP redirigido exitosamente a Xray/V2Ray en 127.0.0.1:$selected_p.${NC}"
-    else
-        read -p "Ingresa el puerto de Xray/V2Ray (ejemplo: 18935): " xray_p
-        if [[ -n "$xray_p" && "$xray_p" =~ ^[0-9]+$ ]]; then
-            sed -i "s|--target [^ ]*|--target 127.0.0.1:$xray_p|g" "$BHTTP_SERVICE"
+        echo -e "${GREEN}✅ BHTTP redirigido exitosamente a $selected_tgt.${NC}"
+    elif [[ "$target_opt" == "$manual_idx" ]]; then
+        read -p "Ingresa el puerto de destino (ejemplo: 18935): " custom_p
+        if [[ -n "$custom_p" && "$custom_p" =~ ^[0-9]+$ ]]; then
+            sed -i "s|--target [^ ]*|--target 127.0.0.1:$custom_p|g" "$BHTTP_SERVICE"
             systemctl daemon-reload && systemctl restart btun-bhttp
-            echo -e "${GREEN}✅ BHTTP redirigido exitosamente a Xray/V2Ray en 127.0.0.1:$xray_p.${NC}"
+            echo -e "${GREEN}✅ BHTTP redirigido exitosamente a 127.0.0.1:$custom_p.${NC}"
         else
             echo -e "${RED}❌ Puerto no válido.${NC}"
         fi
+    else
+        echo -e "${RED}❌ Opción no válida.${NC}"
     fi
     pause
 }
@@ -485,26 +490,15 @@ list_users() {
 }
 
 update_from_github() {
-    echo -e "${CYAN}=== ACTUALIZAR CAMBIOS DESDE GITHUB (08kenneth/BHTTP) ===${NC}"
-    if [[ ! -d "$REPO_DIR" ]]; then
-        git clone "$REPO_URL" "$REPO_DIR"
-    fi
-    cd "$REPO_DIR"
-    echo "⬇️ Descargando la última versión de GitHub..."
-    git reset --hard HEAD || true
-    git pull origin main || git pull origin master
+    echo -e "${CYAN}=== ACTUALIZAR MENÚ Y SERVICIOS DESDE GITHUB (08kenneth/BHTTP) ===${NC}"
+    echo "⬇️ Descargando la última versión del instalador setup.sh..."
 
-    echo "⚙️ Recompilando binarios de Go..."
-    chmod +x build-btun.sh deploy/btun/install.sh
-    CGO_ENABLED=1 ./build-btun.sh
-    ARCH=$(go env GOARCH)
-    go build -trimpath -ldflags="-s -w" -o build/bilola-server-linux-$ARCH ./cmd/bilola-server
-    go build -trimpath -ldflags="-s -w" -o build/bilola-xhttp-server-linux-$ARCH ./cmd/xhttp-server
+    # Auto-actualizar setup.sh y reinstalar ktun automáticamente
+    curl -sSL "https://raw.githubusercontent.com/08kenneth/BHTTP/main/setup.sh" -o /tmp/setup.sh || curl -sSL "https://raw.githubusercontent.com/08kenneth/BHTTP/master/setup.sh" -o /tmp/setup.sh
+    chmod +x /tmp/setup.sh
+    bash /tmp/setup.sh
 
-    ./deploy/btun/install.sh
-    systemctl daemon-reload
-    systemctl restart btun-protocol btun-routing btun-bhttp btun-xhttp
-    echo -e "${GREEN}✅ Servidor actualizado y reiniciado exitosamente desde GitHub.${NC}"
+    echo -e "${GREEN}✅ Menú 'ktun' y servicios actualizados exitosamente a la última versión.${NC}"
     pause
 }
 
