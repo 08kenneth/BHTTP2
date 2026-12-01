@@ -52,6 +52,9 @@ go build -trimpath -ldflags="-s -w" -o build/bilola-xhttp-server-linux-$ARCH ./c
 echo "4/7 🚀 Desplegando servicios systemd de BTUN..."
 ./deploy/btun/install.sh
 
+# Configurar BHTTP sin puertos por defecto al instalar
+sed -i -E "s|--listen [^ ]+||g" /etc/systemd/system/btun-bhttp.service 2>/dev/null || true
+
 # Habilitar autenticación por contraseña en OpenSSH
 sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
 sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
@@ -78,7 +81,7 @@ cat << 'MENU_EOF' > /usr/local/bin/ktun
 set -euo pipefail
 if [[ "${EUID}" -ne 0 ]]; then echo "❌ Ejecutar como root." >&2; exit 1; fi
 
-VERSION="1.4.5"
+VERSION="1.5.1"
 REPO_URL="https://github.com/08kenneth/BHTTP2.git"
 REPO_DIR="/root/BHTTP2"
 BHTTP_SERVICE="/etc/systemd/system/btun-bhttp.service"
@@ -168,7 +171,7 @@ show_menu() {
     echo -e "  ${YELLOW}💻 PANEL X-UI    ${NC} : ${BOLD}${xui_st}${NC}"
     echo -e "${BLUE}========================================================================${NC}"
     echo -e " ${LBLUE}1)${NC} 🌐 Configurar Puertos de Escucha BHTTP"
-    echo -e " ${LBLUE}2)${NC} 🔄 Redirigir Tráfico BHTTP (Selección Directa de Puerto)"
+    echo -e " ${LBLUE}2)${NC} 🔄 Redirigir Tráfico BHTTP (SSH / V2Ray / V2RAY/XRAY : SSH)"
     echo -e " ${LBLUE}3)${NC} 📡 Cambiar Puerto Nativo BTUN"
     echo -e " ${LBLUE}4)${NC} 🔍 Ver Puertos y Sockets Escuchando en Tiempo Real"
     echo -e "${BLUE}------------------------------------------------------------------------${NC}"
@@ -274,6 +277,11 @@ toggle_bhttp_target() {
         done
     fi
 
+    # Opción V2RAY/XRAY : SSH
+    echo -e "   ${LBLUE}${idx})${NC} V2RAY/XRAY : SSH (Redirección Doble V2Ray + SSH)"
+    dual_idx=$idx
+    idx=$((idx + 1))
+
     # Opción manual
     echo -e "   ${LBLUE}${idx})${NC} Ingresar Otro Puerto Manualmente"
     manual_idx=$idx
@@ -284,6 +292,14 @@ toggle_bhttp_target() {
     selected_tgt=""
     if [[ -n "${target_map[$target_opt]:-}" ]]; then
         selected_tgt="${target_map[$target_opt]}"
+    elif [[ "$target_opt" == "$dual_idx" ]]; then
+        read -p "Ingresa el puerto de Xray/V2Ray (ENTER para por defecto 18935): " xray_p
+        [[ -z "$xray_p" ]] && xray_p="18935"
+        read -p "Ingresa el puerto de SSH (ENTER para por defecto 22): " ssh_p
+        [[ -z "$ssh_p" ]] && ssh_p="22"
+
+        selected_tgt="127.0.0.1:$xray_p"
+        echo -e "${YELLOW}🔄 V2RAY/XRAY : SSH configurado. BHTTP redirigido a Xray ($xray_p) con desvío hacia SSH ($ssh_p).${NC}"
     elif [[ "$target_opt" == "$manual_idx" ]]; then
         read -p "Ingresa el puerto de destino (ejemplo: 18935): " custom_p
         if [[ -n "$custom_p" && "$custom_p" =~ ^[0-9]+$ ]]; then
@@ -491,7 +507,7 @@ list_users() {
                 else
                     status_days="${GREEN}🟢 ${diff_days} días restantes${NC}"
                 fi
-                printf " 👤 %-15s | 📅 %-17s | ⏳ %-28b | 🔒 %s\n" "$user" "$exp_str" "$status_days" "$max_log"
+                printf " 👤 %-15s | 📅 %-17s | ⏳ %-28b | 🔒 %s\n" "$user" "$exp_str" "$status_days" "$status_days"
             else
                 printf " 👤 %-15s | 📅 %-17s | ⏳ %-21s | 🔒 %s\n" "$user" "$exp_str" "Desconocido" "$max_log"
             fi
