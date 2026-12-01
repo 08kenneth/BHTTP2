@@ -15,7 +15,7 @@ echo "   🚀 INICIANDO INSTALACIÓN AUTOMÁTICA DE BHTTP / BTUN / V2RAY  "
 echo "   📦 Repositorio: https://github.com/08kenneth/BHTTP2.git       "
 echo "================================================================="
 
-# Liberar puerto 53 de systemd-resolved para evitar colisiones
+# Liberar puerto 53 de systemd-resolved por si el usuario decide agregarlo manualmente
 if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
     sed -i 's/#DNSStubListener=yes/DNSStubListener=no/' /etc/systemd/resolved.conf 2>/dev/null || true
     sed -i 's/DNSStubListener=yes/DNSStubListener=no/' /etc/systemd/resolved.conf 2>/dev/null || true
@@ -52,10 +52,6 @@ go build -trimpath -ldflags="-s -w" -o build/bilola-xhttp-server-linux-$ARCH ./c
 echo "4/7 🚀 Desplegando servicios systemd de BTUN..."
 ./deploy/btun/install.sh
 
-# Configurar puertos BHTTP por defecto (53 80 90 443 7080 7443 8080 8082 8880)
-DEFAULT_LISTEN="0.0.0.0:53,0.0.0.0:80,0.0.0.0:90,0.0.0.0:443,0.0.0.0:7080,0.0.0.0:7443,0.0.0.0:8080,0.0.0.0:8082,0.0.0.0:8880"
-sed -i -E "s|--listen [^ ]+|--listen $DEFAULT_LISTEN|g" /etc/systemd/system/btun-bhttp.service
-
 # Habilitar autenticación por contraseña en OpenSSH
 sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
 sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
@@ -66,9 +62,9 @@ systemctl restart sshd || systemctl restart ssh
 sysctl -w net.ipv4.ip_forward=1
 grep -q "^net.ipv4.ip_forward=1" /etc/sysctl.conf || echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
 
-# 5. Abrir puertos en UFW y IPTABLES Firewall
+# 5. Abrir puertos base en UFW y IPTABLES Firewall (BTUN 7300 y X-UI 54321)
 echo "5/7 🛡️ Configurando Firewall (UFW & IPTABLES)..."
-for p in 53 80 90 443 7080 7300 7443 8080 8082 8880 54321; do
+for p in 7300 54321; do
     ufw allow "$p"/tcp >/dev/null 2>&1 || true
     ufw allow "$p"/udp >/dev/null 2>&1 || true
     iptables -I INPUT -p tcp --dport "$p" -j ACCEPT >/dev/null 2>&1 || true
@@ -82,7 +78,7 @@ cat << 'MENU_EOF' > /usr/local/bin/ktun
 set -euo pipefail
 if [[ "${EUID}" -ne 0 ]]; then echo "❌ Ejecutar como root." >&2; exit 1; fi
 
-VERSION="1.4.2"
+VERSION="1.4.5"
 REPO_URL="https://github.com/08kenneth/BHTTP2.git"
 REPO_DIR="/root/BHTTP2"
 BHTTP_SERVICE="/etc/systemd/system/btun-bhttp.service"
@@ -104,8 +100,8 @@ get_bhttp_ports() {
     if [[ -f "$BHTTP_SERVICE" ]]; then
         ports=$(grep -E '--listen' "$BHTTP_SERVICE" 2>/dev/null | sed -n 's/.*--listen \([^ ]*\).*/\1/p' | tr ',' ' ' | sed -E 's/0\.0\.0\.0://g' | xargs || true)
     fi
-    [[ -z "$ports" ]] && ports="53 80 90 443 7080 7443 8080 8082 8880"
-    echo "$ports"
+    [[ -z "$ports" ]] && ports=$(ss -tulpn 2>/dev/null | grep -E 'LISTEN' | grep -E 'bilola-server|bilola|bhttp' | awk '{print $5}' | grep -oP '\d+$' | sort -n -u | xargs || true)
+    [[ -z "$ports" ]] && echo "Ninguno (Usa la Opción 1 para agregar)" || echo "$ports"
 }
 
 get_btun_ports() {
@@ -128,8 +124,12 @@ get_xray_ports() {
 
 get_bhttp_target() {
     local target=""
-    if [[ -f "$BHTTP_SERVICE" ]]; then
-        target=$(grep -E '--target' "$BHTTP_SERVICE" 2>/dev/null | sed -E 's/.*--target[ =](127\.0\.0\.1:[0-9]+).*/\1/' | head -n 1 || true)
+    # 1. Consultar systemd directamente en vivo
+    target=$(systemctl show -p ExecStart btun-bhttp 2>/dev/null | sed -n 's/.*--target[ =]\([^ ]*\).*/\1/p' | tr -d '\\' | head -n 1 | xargs || true)
+
+    # 2. Si systemd no lo retorna, leer el archivo .service en disco
+    if [[ -z "$target" && -f "$BHTTP_SERVICE" ]]; then
+        target=$(grep -E '--target' "$BHTTP_SERVICE" 2>/dev/null | sed -n 's/.*--target[ =]\([^ ]*\).*/\1/p' | tr -d '\\' | head -n 1 | xargs || true)
     fi
     [[ -z "$target" ]] && echo "127.0.0.1:22" || echo "$target"
 }
@@ -212,8 +212,12 @@ add_bhttp_ports() {
     echo -e "${CYAN}=== CONFIGURAR PUERTOS DE ESCUCHA BHTTP ===${NC}"
     echo -e "Puertos actualmente guardados: ${BOLD}$(get_bhttp_ports)${NC}"
     echo ""
-    read -p "Ingresa los puertos BHTTP separados por espacio (ENTER para por defecto: 53 80 90 443 7080 7443 8080 8082 8880): " ports
-    [[ -z "$ports" ]] && ports="53 80 90 443 7080 7443 8080 8082 8880"
+    read -p "Ingresa los puertos BHTTP separados por espacio (ejemplo: 53 80 90 443 7080 7443 8080 8082 8880): " ports
+
+    if [[ -z "$ports" ]]; then
+        echo -e "${YELLOW}⚠️ No ingresaste ningún puerto. Conservando configuración actual.${NC}"
+        pause; return
+    fi
 
     listen_arg=""
     ports_clean=$(echo "$ports" | tr ',' ' ')
@@ -231,7 +235,7 @@ add_bhttp_ports() {
     if [[ -n "$listen_arg" && -f "$BHTTP_SERVICE" ]]; then
         sed -i -E "s|--listen [^ \\\\]+|--listen $listen_arg|g" "$BHTTP_SERVICE"
         systemctl daemon-reload && systemctl restart btun-bhttp
-        echo -e "${GREEN}✅ Puertos de BHTTP guardados e iniciados en:${NC}"
+        echo -e "${GREEN}✅ Puertos de BHTTP guardados e iniciados exitosamente en:${NC}"
         echo -e "   ${BOLD}$listen_arg${NC}"
     else
         echo -e "${RED}❌ Puertos no válidos.${NC}"
