@@ -75,7 +75,7 @@ cat << 'MENU_EOF' > /usr/local/bin/ktun
 set -euo pipefail
 if [[ "${EUID}" -ne 0 ]]; then echo "❌ Ejecutar como root." >&2; exit 1; fi
 
-VERSION="1.3.3"
+VERSION="1.3.4"
 REPO_URL="https://github.com/08kenneth/BHTTP.git"
 REPO_DIR="/root/BHTTP"
 BHTTP_SERVICE="/etc/systemd/system/btun-bhttp.service"
@@ -94,12 +94,11 @@ NC='\033[0m' # No Color
 
 get_bhttp_ports() {
     local ports=""
-    ports=$(ss -tulpn 2>/dev/null | grep -E 'bilola-server|bilola|bhttp' | awk '{print $5}' | grep -oP '\d+$' | sort -n -u | xargs || true)
-    if [[ -z "$ports" && -f "$BHTTP_SERVICE" ]]; then
-        ports=$(grep -E '--listen' "$BHTTP_SERVICE" 2>/dev/null | grep -oP '(?<=--listen[ =])[^\s\\]+' | tr ',' ' ' | xargs || true)
+    if [[ -f "$BHTTP_SERVICE" ]]; then
+        ports=$(grep -E '--listen' "$BHTTP_SERVICE" 2>/dev/null | sed -n 's/.*--listen \([^ ]*\).*/\1/p' | tr ',' ' ' | sed -E 's/0\.0\.0\.0://g' | xargs || true)
     fi
-    ports_clean=$(echo "$ports" | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+://g' | tr ',' ' ' | xargs)
-    [[ -z "$ports_clean" ]] && echo "53 80 90 443 7080 7443 8080 8082 8880" || echo "$ports_clean"
+    [[ -z "$ports" ]] && ports=$(ss -tulpn 2>/dev/null | grep -E 'bilola-server|bilola|bhttp' | awk '{print $5}' | grep -oP '\d+$' | sort -n -u | xargs || true)
+    [[ -z "$ports" ]] && echo "53 80 90 443 7080 7443 8080 8082 8880" || echo "$ports"
 }
 
 get_btun_ports() {
@@ -122,7 +121,7 @@ get_xray_ports() {
 get_bhttp_target() {
     local target=""
     if [[ -f "$BHTTP_SERVICE" ]]; then
-        target=$(grep -E '--target' "$BHTTP_SERVICE" 2>/dev/null | grep -oP '(?<=--target[ =])[^\s\\]+' | tr -d '\\' | xargs || true)
+        target=$(grep -E '--target' "$BHTTP_SERVICE" 2>/dev/null | sed -n 's/.*--target \([^ ]*\).*/\1/p' | tr -d '\\' | head -n 1 | xargs || true)
     fi
     [[ -z "$target" ]] && echo "127.0.0.1:22" || echo "$target"
 }
@@ -426,7 +425,7 @@ change_user_connections() {
     if [[ "$maxlogins" =~ ^[0-9]+$ ]]; then
         sed -i "/^$username /d" "$LIMITS_FILE"
         echo "$username hard maxlogins $maxlogins" >> "$LIMITS_FILE"
-        echo -e "${GREEN}✅ Límite de '$username' establecido a $maxlogins conexiones simultáneas.${NC}"
+        echo -e "${GREEN}✅ Límite de '$username' established a $maxlogins conexiones simultáneas.${NC}"
     else
         echo -e "${RED}❌ Límite no válido.${NC}"
     fi
