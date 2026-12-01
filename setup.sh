@@ -11,7 +11,7 @@ if [[ "${EUID}" -ne 0 ]]; then
 fi
 
 echo "================================================================="
-echo "   🚀 INICIANDO INSTALACIÓN AUTOMÁTICA DE BHTTP / BTUN           "
+echo "   🚀 INICIANDO INSTALACIÓN AUTOMÁTICA DE BHTTP / BTUN / V2RAY  "
 echo "   📦 Repositorio: https://github.com/08kenneth/BHTTP.git        "
 echo "================================================================="
 
@@ -66,6 +66,7 @@ ufw allow 7080/tcp || true
 ufw allow 7443/tcp || true
 ufw allow 80/tcp || true
 ufw allow 443/tcp || true
+ufw allow 54321/tcp || true
 
 # 6. Crear menú de administración /usr/local/bin/ktun
 echo "6/7 🎮 Instalando menú de administración 'ktun'..."
@@ -74,7 +75,7 @@ cat << 'MENU_EOF' > /usr/local/bin/ktun
 set -euo pipefail
 if [[ "${EUID}" -ne 0 ]]; then echo "❌ Ejecutar como root." >&2; exit 1; fi
 
-VERSION="1.0.1"
+VERSION="1.1.0"
 REPO_URL="https://github.com/08kenneth/BHTTP.git"
 REPO_DIR="/root/BHTTP"
 BHTTP_SERVICE="/etc/systemd/system/btun-bhttp.service"
@@ -119,6 +120,14 @@ get_bhttp_target() {
     [[ -z "$target" ]] && echo "127.0.0.1:22" || echo "$target"
 }
 
+get_xui_status() {
+    if systemctl is-active --quiet x-ui 2>/dev/null; then
+        echo -e "${GREEN}ACTIVO${NC}"
+    else
+        echo -e "${RED}INACTIVO${NC}"
+    fi
+}
+
 show_menu() {
     clear
     echo -e "${BLUE}========================================================================${NC}"
@@ -136,12 +145,14 @@ show_menu() {
     bhttp_clean=$(get_bhttp_ports)
     target_raw=$(get_bhttp_target)
     btun_clean=$(get_btun_ports)
+    xui_st=$(get_xui_status)
 
     echo -e "  ${YELLOW}📡 PUERTOS ACTIVOS${NC} : ${BOLD}BHTTP: ${bhttp_clean}${NC} | ${BOLD}BTUN: ${btun_clean}${NC}"
     echo -e "  ${YELLOW}🎯 DESTINO BHTTP  ${NC} : ${BOLD}${target_raw}${NC}"
+    echo -e "  ${YELLOW}⚡ PANEL X-UI/XRAY${NC} : ${BOLD}${xui_st}${NC}"
     echo -e "${BLUE}========================================================================${NC}"
     echo -e " ${LBLUE}1)${NC} 🌐 Configurar Puertos BHTTP"
-    echo -e " ${LBLUE}2)${NC} 🔄 Cambiar Destino BHTTP (SSH 22 vs BTUN 7300)"
+    echo -e " ${LBLUE}2)${NC} 🔄 Cambiar Destino BHTTP (SSH 22 vs BTUN 7300 vs Xray 10085)"
     echo -e " ${LBLUE}3)${NC} 📡 Cambiar Puerto Nativo BTUN"
     echo -e " ${LBLUE}4)${NC} 🔍 Ver Puertos y Sockets Escuchando en Tiempo Real"
     echo -e "${BLUE}------------------------------------------------------------------------${NC}"
@@ -152,13 +163,15 @@ show_menu() {
     echo -e " ${LBLUE}9)${NC} ❌ Eliminar Usuario"
     echo -e " ${LBLUE}10)${NC} 📋 Listar Usuarios ${CYAN}(con Cronómetro y Días Restantes)${NC}"
     echo -e "${BLUE}------------------------------------------------------------------------${NC}"
-    echo -e " ${LBLUE}11)${NC} 🔄 Actualizar desde GitHub ${CYAN}(git pull + recompilar)${NC}"
-    echo -e " ${LBLUE}12)${NC} 🧹 Reiniciar / Descartar Cambios Locales ${CYAN}(git reset)${NC}"
-    echo -e " ${LBLUE}13)${NC} 📊 Ver Estado de Servicios y Logs"
-    echo -e " ${LBLUE}14)${NC} 🔄 Reiniciar Servicios"
+    echo -e " ${LBLUE}11)${NC} 🚀 Instalar / Configurar Panel X-UI (V2Ray / Xray)"
+    echo -e " ${LBLUE}12)${NC} 🔑 Gestionar Credenciales y Puerto de X-UI"
+    echo -e " ${LBLUE}13)${NC} 🔄 Actualizar desde GitHub ${CYAN}(git pull + recompilar)${NC}"
+    echo -e " ${LBLUE}14)${NC} 🧹 Reiniciar / Descartar Cambios Locales ${CYAN}(git reset)${NC}"
+    echo -e " ${LBLUE}15)${NC} 📊 Ver Estado de Servicios y Logs"
+    echo -e " ${LBLUE}16)${NC} 🔄 Reiniciar Servicios"
     echo -e " ${LBLUE}0)${NC} 🚪 Salir"
     echo -e "${BLUE}========================================================================${NC}"
-    read -p "Selecciona una opción [0-14]: " option
+    read -p "Selecciona una opción [0-16]: " option
     echo ""
 }
 
@@ -205,9 +218,11 @@ add_bhttp_ports() {
 
 toggle_bhttp_target() {
     echo -e "${CYAN}=== CAMBIAR DESTINO DE BHTTP ===${NC}"
-    echo "1) Apuntar a SSH (127.0.0.1:22)    [Para Apps SSH_BHTTP]"
-    echo "2) Apuntar a BTUN Core (127.0.0.1:7300) [Para Apps BTUN_BHTTP]"
-    read -p "Selecciona [1 o 2]: " target_opt
+    echo "1) Apuntar a SSH (127.0.0.1:22)        [Para Apps SSH_BHTTP]"
+    echo "2) Apuntar a BTUN Core (127.0.0.1:7300)   [Para Apps BTUN_BHTTP]"
+    echo "3) Apuntar a Xray/V2Ray (127.0.0.1:10085) [Para Apps V2RAY_BHTTP]"
+    echo "4) Apuntar a Puerto Personalizado"
+    read -p "Selecciona [1, 2, 3 o 4]: " target_opt
     if [[ "$target_opt" == "1" ]]; then
         sed -i 's|--target [^ ]*|--target 127.0.0.1:22|g' "$BHTTP_SERVICE"
         systemctl daemon-reload && systemctl restart btun-bhttp
@@ -216,7 +231,77 @@ toggle_bhttp_target() {
         sed -i 's|--target [^ ]*|--target 127.0.0.1:7300|g' "$BHTTP_SERVICE"
         systemctl daemon-reload && systemctl restart btun-bhttp
         echo -e "${GREEN}✅ BHTTP ahora apunta a BTUN Core (127.0.0.1:7300).${NC}"
+    elif [[ "$target_opt" == "3" ]]; then
+        sed -i 's|--target [^ ]*|--target 127.0.0.1:10085|g' "$BHTTP_SERVICE"
+        systemctl daemon-reload && systemctl restart btun-bhttp
+        echo -e "${GREEN}✅ BHTTP ahora apunta a Xray/V2Ray (127.0.0.1:10085).${NC}"
+    elif [[ "$target_opt" == "4" ]]; then
+        read -p "Ingresa la IP:Puerto de destino (ej: 127.0.0.1:10085): " custom_tgt
+        if [[ -n "$custom_tgt" ]]; then
+            sed -i "s|--target [^ ]*|--target $custom_tgt|g" "$BHTTP_SERVICE"
+            systemctl daemon-reload && systemctl restart btun-bhttp
+            echo -e "${GREEN}✅ BHTTP ahora apunta a $custom_tgt.${NC}"
+        fi
     fi
+    pause
+}
+
+install_xui_v2ray() {
+    echo -e "${CYAN}=== INSTALAR / CONFIGURAR PANEL X-UI (V2RAY / XRAY) ===${NC}"
+    echo "Descargando e instalando el panel X-UI oficial..."
+    bash <(curl -Ls https://raw.githubusercontent.com/mhsanaei/3-ui/master/install.sh) || bash <(curl -Ls https://raw.githubusercontent.com/vaxilu/x-ui/master/install.sh)
+
+    # Abrir puerto por defecto en firewall
+    command -v ufw >/dev/null 2>&1 && ufw allow 54321/tcp >/dev/null 2>&1 || true
+    command -v iptables >/dev/null 2>&1 && iptables -I INPUT -p tcp --dport 54321 -j ACCEPT >/dev/null 2>&1 || true
+
+    # Configurar credenciales por defecto (admin / admin / 54321)
+    if [[ -f "/usr/local/x-ui/x-ui" ]]; then
+        /usr/local/x-ui/x-ui setting -username admin -password admin -port 54321 || true
+        systemctl restart x-ui || true
+    fi
+
+    # Preguntar si desea cambiar el destino de BHTTP a V2Ray (10085)
+    echo ""
+    read -p "¿Deseas redirigir BHTTP al puerto 127.0.0.1:10085 de V2Ray? (s/n): " set_tgt
+    if [[ "$set_tgt" =~ ^[Ss]$ ]]; then
+        sed -i 's|--target [^ ]*|--target 127.0.0.1:10085|g' "$BHTTP_SERVICE"
+        systemctl daemon-reload && systemctl restart btun-bhttp
+        echo -e "${GREEN}✅ BHTTP redirigido a Xray/V2Ray (127.0.0.1:10085).${NC}"
+    fi
+
+    ip_pub=$(curl -s4 ifconfig.me || curl -s4 api.ipify.org || echo "TU_IP_VPS")
+    echo -e "${GREEN}========================================================================${NC}"
+    echo -e "${GREEN}  🎉 PANEL X-UI INSTALADO CORRECTAMENTE                                ${NC}"
+    echo -e "  🌐 Acceso Web  : http://${ip_pub}:54321"
+    echo -e "  👤 Usuario     : admin"
+    echo -e "  🔑 Contraseña  : admin"
+    echo -e "${GREEN}========================================================================${NC}"
+    pause
+}
+
+manage_xui_credentials() {
+    echo -e "${CYAN}=== GESTIONAR CREDENCIALES Y PUERTO DE X-UI ===${NC}"
+    if [[ ! -f "/usr/local/x-ui/x-ui" ]]; then
+        echo -e "${RED}❌ X-UI no está instalado. Utiliza la opción 11 para instalarlo.${NC}"
+        pause; return
+    fi
+    read -p "Nuevo Usuario de X-UI (ej: admin): " xuser
+    read -p "Nueva Contraseña de X-UI (ej: admin): " xpass
+    read -p "Nuevo Puerto de X-UI (ej: 54321): " xport
+
+    [[ -z "$xuser" ]] && xuser="admin"
+    [[ -z "$xpass" ]] && xpass="admin"
+    [[ -z "$xport" || ! "$xport" =~ ^[0-9]+$ ]] && xport="54321"
+
+    /usr/local/x-ui/x-ui setting -username "$xuser" -password "$xpass" -port "$xport"
+    command -v ufw >/dev/null 2>&1 && ufw allow "$xport"/tcp >/dev/null 2>&1 || true
+    systemctl restart x-ui
+
+    echo -e "${GREEN}✅ Credenciales y puerto de X-UI actualizados exitosamente.${NC}"
+    echo -e "🌐 Acceso Web  : http://TU_IP_VPS:${xport}"
+    echo -e "👤 Usuario     : ${xuser}"
+    echo -e "🔑 Contraseña  : ${xpass}"
     pause
 }
 
@@ -398,7 +483,7 @@ reset_local_changes() {
 
 status_services() {
     echo -e "${CYAN}=== ESTADO DE LOS SERVICIOS ===${NC}"
-    systemctl status btun-protocol btun-bhttp --no-pager || true
+    systemctl status btun-protocol btun-bhttp x-ui --no-pager || true
     echo ""
     echo -e "${CYAN}=== ÚLTIMOS LOGS DE ERRORES EN BTUN ===${NC}"
     journalctl -u btun-protocol -n 15 --no-pager || true
@@ -407,7 +492,7 @@ status_services() {
 
 restart_services() {
     echo -e "${CYAN}🔄 Reiniciando todos los servicios...${NC}"
-    systemctl restart btun-protocol btun-routing btun-bhttp btun-xhttp
+    systemctl restart btun-protocol btun-routing btun-bhttp btun-xhttp x-ui
     echo -e "${GREEN}✅ Servicios reiniciados.${NC}"
     pause
 }
@@ -425,10 +510,12 @@ while true; do
         8) change_password ;;
         9) delete_user ;;
         10) list_users ;;
-        11) update_from_github ;;
-        12) reset_local_changes ;;
-        13) status_services ;;
-        14) restart_services ;;
+        11) install_xui_v2ray ;;
+        12) manage_xui_credentials ;;
+        13) update_from_github ;;
+        14) reset_local_changes ;;
+        15) status_services ;;
+        16) restart_services ;;
         0) echo -e "${GREEN}👋 ¡Hasta luego!${NC}"; exit 0 ;;
         *) echo -e "${RED}❌ Opción no válida.${NC}"; pause ;;
     esac
