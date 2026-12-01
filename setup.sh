@@ -78,7 +78,7 @@ cat << 'MENU_EOF' > /usr/local/bin/ktun
 set -euo pipefail
 if [[ "${EUID}" -ne 0 ]]; then echo "❌ Ejecutar como root." >&2; exit 1; fi
 
-VERSION="1.5.0"
+VERSION="1.4.5"
 REPO_URL="https://github.com/08kenneth/BHTTP2.git"
 REPO_DIR="/root/BHTTP2"
 BHTTP_SERVICE="/etc/systemd/system/btun-bhttp.service"
@@ -168,7 +168,7 @@ show_menu() {
     echo -e "  ${YELLOW}💻 PANEL X-UI    ${NC} : ${BOLD}${xui_st}${NC}"
     echo -e "${BLUE}========================================================================${NC}"
     echo -e " ${LBLUE}1)${NC} 🌐 Configurar Puertos de Escucha BHTTP"
-    echo -e " ${LBLUE}2)${NC} 🔄 Redirigir Tráfico BHTTP (SSH / BTUN / V2Ray + SSH simultáneo)"
+    echo -e " ${LBLUE}2)${NC} 🔄 Redirigir Tráfico BHTTP (Selección Directa de Puerto)"
     echo -e " ${LBLUE}3)${NC} 📡 Cambiar Puerto Nativo BTUN"
     echo -e " ${LBLUE}4)${NC} 🔍 Ver Puertos y Sockets Escuchando en Tiempo Real"
     echo -e "${BLUE}------------------------------------------------------------------------${NC}"
@@ -248,37 +248,43 @@ toggle_bhttp_target() {
     cur_tgt=$(get_bhttp_target)
     echo -e "🎯 ${YELLOW}Destino BHTTP actual:${NC} ${GREEN}${BOLD}${cur_tgt}${NC}"
     echo ""
+    echo -e "⚡ ${YELLOW}Puertos LISTEN activos detectados en la VPS:${NC}"
+
+    declare -A target_map
+    idx=1
+
+    # 1) SSH
+    echo -e "   ${LBLUE}${idx})${NC} SSH   : 22"
+    target_map["$idx"]="127.0.0.1:22"
+    idx=$((idx + 1))
+
+    # 2) BTUN
+    btun_p=$(get_btun_ports)
+    echo -e "   ${LBLUE}${idx})${NC} BTUN  : ${btun_p}"
+    target_map["$idx"]="127.0.0.1:${btun_p}"
+    idx=$((idx + 1))
+
+    # Puertos XRAY LISTEN detectados
     xray_ports_str=$(get_xray_ports)
-    echo -e "⚡ ${YELLOW}Puertos LISTEN activos detectados:${NC}"
-    echo -e "   ${BOLD}SSH  :${NC} 22"
-    echo -e "   ${BOLD}BTUN :${NC} $(get_btun_ports)"
-    echo -e "   ${BOLD}XRAY :${NC} ${xray_ports_str}"
-    echo ""
+    if [[ "$xray_ports_str" != "Ninguno" ]]; then
+        for xp in $xray_ports_str; do
+            echo -e "   ${LBLUE}${idx})${NC} XRAY  : ${xp}"
+            target_map["$idx"]="127.0.0.1:${xp}"
+            idx=$((idx + 1))
+        done
+    fi
 
-    echo "1) Apuntar a SSH (127.0.0.1:22)                             [Solo SSH]"
-    echo "2) Apuntar a BTUN Core (127.0.0.1:7300)                        [Solo BTUN]"
-    echo "3) Apuntar a Xray/V2Ray (127.0.0.1:18935)                      [Solo V2Ray]"
-    echo "4) V2Ray + SSH Simultáneo (127.0.0.1:18935 -> Fallback SSH 22) [Ambos Activos]"
-    echo "5) Ingresar Otro Puerto Manualmente"
+    # Opción manual
+    echo -e "   ${LBLUE}${idx})${NC} Ingresar Otro Puerto Manualmente"
+    manual_idx=$idx
 
     echo ""
-    read -p "Selecciona una opción [1-5]: " target_opt
+    read -p "Selecciona una opción [1-${idx}]: " target_opt
 
     selected_tgt=""
-    if [[ "$target_opt" == "1" ]]; then
-        selected_tgt="127.0.0.1:22"
-    elif [[ "$target_opt" == "2" ]]; then
-        selected_tgt="127.0.0.1:7300"
-    elif [[ "$target_opt" == "3" ]]; then
-        read -p "Puerto de Xray/V2Ray (ENTER para por defecto 18935): " xp
-        [[ -z "$xp" ]] && xp="18935"
-        selected_tgt="127.0.0.1:$xp"
-    elif [[ "$target_opt" == "4" ]]; then
-        read -p "Puerto de Xray/V2Ray (ENTER para por defecto 18935): " xp
-        [[ -z "$xp" ]] && xp="18935"
-        selected_tgt="127.0.0.1:$xp"
-        echo -e "${YELLOW}🔄 BHTTP enviará todo el tráfico a Xray ($xp), y Xray hará desvío/fallback automático a SSH (22).${NC}"
-    elif [[ "$target_opt" == "5" ]]; then
+    if [[ -n "${target_map[$target_opt]:-}" ]]; then
+        selected_tgt="${target_map[$target_opt]}"
+    elif [[ "$target_opt" == "$manual_idx" ]]; then
         read -p "Ingresa el puerto de destino (ejemplo: 18935): " custom_p
         if [[ -n "$custom_p" && "$custom_p" =~ ^[0-9]+$ ]]; then
             selected_tgt="127.0.0.1:$custom_p"
