@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ===================================================================
-# INSTALADOR AUTOMÁTICO BTUN / BHTTP - REPOSITORIO 08kenneth/BHTTP
+# INSTALADOR AUTOMÁTICO BTUN / BHTTP - REPOSITORIO 08kenneth/BHTTP2
 # ===================================================================
 
 set -euo pipefail
@@ -12,7 +12,7 @@ fi
 
 echo "================================================================="
 echo "   🚀 INICIANDO INSTALACIÓN AUTOMÁTICA DE BHTTP / BTUN / V2RAY  "
-echo "   📦 Repositorio: https://github.com/08kenneth/BHTTP.git        "
+echo "   📦 Repositorio: https://github.com/08kenneth/BHTTP2.git       "
 echo "================================================================="
 
 # 1. Actualizar e instalar dependencias del sistema
@@ -21,10 +21,10 @@ apt update -y
 apt install -y golang git libpam0g-dev iptables build-essential nano ufw curl net-tools shadow-utils || apt install -y golang git libpam0g-dev iptables build-essential nano ufw curl net-tools passwd
 
 # 2. Clonar o actualizar el repositorio
-REPO_DIR="/root/BHTTP"
+REPO_DIR="/root/BHTTP2"
 if [[ ! -d "$REPO_DIR" ]]; then
     echo "2/7 ⬇️ Clonando repositorio desde GitHub..."
-    git clone https://github.com/08kenneth/BHTTP.git "$REPO_DIR"
+    git clone https://github.com/08kenneth/BHTTP2.git "$REPO_DIR"
 else
     echo "2/7 ⬇️ Actualizando repositorio desde GitHub..."
     cd "$REPO_DIR" && git pull || true
@@ -75,9 +75,9 @@ cat << 'MENU_EOF' > /usr/local/bin/ktun
 set -euo pipefail
 if [[ "${EUID}" -ne 0 ]]; then echo "❌ Ejecutar como root." >&2; exit 1; fi
 
-VERSION="1.4.0"
-REPO_URL="https://github.com/08kenneth/BHTTP.git"
-REPO_DIR="/root/BHTTP"
+VERSION="1.4.1"
+REPO_URL="https://github.com/08kenneth/BHTTP2.git"
+REPO_DIR="/root/BHTTP2"
 BHTTP_SERVICE="/etc/systemd/system/btun-bhttp.service"
 BTUN_ENV="/etc/btun/server.env"
 LIMITS_FILE="/etc/security/limits.conf"
@@ -144,7 +144,7 @@ show_menu() {
     echo -e "${LBLUE}       ╚═╝  ╚═╝   ╚═╝    ╚═════╝ ╚═╝  ╚═══╝                              ${NC}"
     echo -e "${BLUE}========================================================================${NC}"
     echo -e "${CYAN}          🚀 PANEL DE ADMINISTRACIÓN KTUN v${VERSION}                            ${NC}"
-    echo -e "${CYAN}             📦 Repositorio: 08kenneth/BHTTP                             ${NC}"
+    echo -e "${CYAN}             📦 Repositorio: 08kenneth/BHTTP2                            ${NC}"
     echo -e "${BLUE}========================================================================${NC}"
 
     bhttp_clean=$(get_bhttp_ports)
@@ -279,7 +279,6 @@ toggle_bhttp_target() {
     fi
 
     if [[ -n "$selected_tgt" && -f "$BHTTP_SERVICE" ]]; then
-        # Reemplazar exactamente --target 127.0.0.1:PUERTO sin romper la línea systemd
         sed -i -E "s|--target [0-9a-zA-Z\.:_-]+|--target $selected_tgt|g" "$BHTTP_SERVICE"
         systemctl daemon-reload
         systemctl restart btun-bhttp
@@ -490,15 +489,15 @@ list_users() {
 }
 
 update_from_github() {
-    echo -e "${CYAN}=== ACTUALIZAR MENÚ Y SERVICIOS DESDE GITHUB (08kenneth/BHTTP) ===${NC}"
-    echo "⬇️ Descargando la última versión del instalador setup.sh..."
+    echo -e "${CYAN}=== ACTUALIZAR MENÚ Y SERVICIOS DESDE GITHUB (08kenneth/BHTTP2) ===${NC}"
+    echo "⬇️ Descargando la última versión del instalador setup.sh desde BHTTP2..."
 
-    # Auto-actualizar setup.sh y reinstalar ktun automáticamente
-    curl -sSL "https://raw.githubusercontent.com/08kenneth/BHTTP/main/setup.sh" -o /tmp/setup.sh || curl -sSL "https://raw.githubusercontent.com/08kenneth/BHTTP/master/setup.sh" -o /tmp/setup.sh
+    # Auto-actualizar setup.sh desde BHTTP2 y reinstalar ktun automáticamente
+    curl -sSL "https://raw.githubusercontent.com/08kenneth/BHTTP2/main/setup.sh" -o /tmp/setup.sh || curl -sSL "https://raw.githubusercontent.com/08kenneth/BHTTP2/master/setup.sh" -o /tmp/setup.sh
     chmod +x /tmp/setup.sh
     bash /tmp/setup.sh
 
-    echo -e "${GREEN}✅ Menú 'ktun' y servicios actualizados exitosamente a la última versión.${NC}"
+    echo -e "${GREEN}✅ Menú 'ktun' y servicios actualizados exitosamente desde BHTTP2.${NC}"
     pause
 }
 
